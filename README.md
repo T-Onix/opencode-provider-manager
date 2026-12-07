@@ -13,6 +13,8 @@ opencode plugin add github:T-Onix/opencode-provider-manager
 Or from a clone of this repo:
 
 ```sh
+git clone https://github.com/T-Onix/opencode-provider-manager
+cd opencode-provider-manager
 ./install.sh
 ```
 
@@ -24,10 +26,25 @@ Then run:
 
 ## Usage
 
-1. Enter a provider name
-2. Enter the base URL, for example `https://api.example.com/v1`
+1. Run `/provider` and pick **Add custom provider**
+
+   ![Provider Manager menu](screenshots/1.png)
+
+2. Enter a provider name, then the base URL, for example `https://api.example.com/v1`
+
+   ![Base URL prompt](screenshots/3.png)
+
 3. Paste an API key, or leave it empty for endpoints without auth
-4. Pick models from the endpoint's `GET <baseURL>/models` response
+
+   ![API key prompt](screenshots/2.png)
+
+4. Pick models from the endpoint's `GET <baseURL>/models` response. Enter `*` for all models, or a comma-separated list of exact IDs
+
+   ![Model selection](screenshots/4.png)
+
+5. Review and save
+
+   ![Save confirmation](screenshots/5.png)
 
 `/provider` also lists and removes providers. Providers are stored in OpenCode plugin storage, not `opencode.json`
 
