@@ -1,0 +1,16 @@
+{
+  "name": "opencode-provider-manager",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Interactive custom OpenAI-compatible provider manager for OpenCode",
+  "repository": "github:T-Onix/opencode-provider-manager",
+  "files": ["src"],
+  "exports": {
+    ".": "./src/index.ts",
+    "./tui": "./src/tui.ts",
+    "./rpc": "./src/rpc.ts"
+  },
+  "dependencies": {
+    "@opencode/plugin": "latest"
+  }
+}
