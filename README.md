@@ -6,11 +6,12 @@ Add custom OpenAI-compatible providers to OpenCode from the TUI. No `opencode.js
 
 ## Install
 
+- Recommended
 ```sh
 opencode plugin add github:T-Onix/opencode-provider-manager
 ```
 
-Or from a clone of this repo:
+- from clone of this repo:
 
 ```sh
 git clone https://github.com/T-Onix/opencode-provider-manager
@@ -18,7 +19,7 @@ cd opencode-provider-manager
 ./install.sh
 ```
 
-Then run:
+- Then run:
 
 ```text
 /provider
