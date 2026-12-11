@@ -40,6 +40,33 @@ export default Plugin.define({
       return (result as { providers: PublicProvider[] }).providers
     }
 
+    // A scrollable, searchable picker: the alert preview clipped long model lists and could not scroll.
+    async function chooseModels(discovered: DiscoveredModel[]): Promise<DiscoveredModel[] | undefined> {
+      const chosen = new Set<string>()
+      while (true) {
+        const value = await context.ui.dialog.select<string>({
+          title: `Select models · ${chosen.size}/${discovered.length} selected`,
+          placeholder: "Type to filter · enter toggles a model · esc cancels",
+          options: [
+            { title: `Add all ${discovered.length} models`, value: "__all" },
+            ...(chosen.size > 0
+              ? [{ title: `Done · use ${chosen.size} selected model${chosen.size === 1 ? "" : "s"}`, value: "__done" }]
+              : []),
+            ...discovered.map((model) => ({
+              title: `${chosen.has(model.id) ? "✓" : "·"} ${model.name !== model.id ? model.name : model.id}`,
+              value: model.id,
+              description: model.id,
+            })),
+          ],
+        })
+        if (value === "__all") return discovered
+        if (value === undefined) return undefined
+        if (value === "__done") return discovered.filter((model) => chosen.has(model.id))
+        if (chosen.has(value)) chosen.delete(value)
+        else chosen.add(value)
+      }
+    }
+
     async function addProvider() {
       const name = await context.ui.dialog.prompt({
         title: "Provider name",
@@ -97,38 +124,10 @@ export default Plugin.define({
         return
       }
 
-      const previewLimit = 100
-      const preview = discovered.slice(0, previewLimit)
-        .map((model) => `• ${model.id}${model.name !== model.id ? ` — ${model.name}` : ""}`)
-        .join("\n")
-      const remainder = discovered.length > previewLimit
-        ? `\n… and ${discovered.length - previewLimit} more models.`
-        : ""
-
-      await context.ui.dialog.alert({
-        title: `Found ${discovered.length} models`,
-        message: `${preview}${remainder}\n\nNext, enter '*' to add all models, or a comma-separated list of exact model IDs.`,
-      })
-
-      const selection = await context.ui.dialog.prompt({
-        title: "Models to add",
-        placeholder: "* for all, or model-a,model-b (empty also means all)",
-      })
-      if (selection === undefined) return
-
-      let models = discovered
-      const trimmedSelection = selection.trim()
-      if (trimmedSelection && trimmedSelection !== "*") {
-        const wanted = new Set(trimmedSelection.split(",").map((item) => item.trim()).filter(Boolean))
-        models = discovered.filter((model) => wanted.has(model.id))
-        const missing = [...wanted].filter((id) => !discovered.some((model) => model.id === id))
-        if (missing.length) {
-          await context.ui.dialog.alert({
-            title: "Unknown model IDs",
-            message: `These IDs were not returned by the endpoint:\n${missing.join("\n")}\n\nNo provider was saved.`,
-          })
-          return
-        }
+      const models = await chooseModels(discovered)
+      if (!models) {
+        context.ui.toast.show({ title: "Provider not saved", message: "No models were selected.", variant: "info" })
+        return
       }
 
       const existing = await listProviders()
@@ -178,10 +177,15 @@ export default Plugin.define({
           return
         }
 
-        const lines = providers.map((provider) =>
-          `${provider.name} (${provider.id})\n  ${provider.baseURL}\n  ${provider.modelCount} models`,
-        )
-        await context.ui.dialog.alert({ title: `${providers.length} custom providers`, message: lines.join("\n\n") })
+        // Same clipping problem as the model list: show a scrollable list instead of one long alert.
+        await context.ui.dialog.select<string>({
+          title: `${providers.length} custom providers · esc to close`,
+          options: providers.map((provider) => ({
+            title: `${provider.name} (${provider.id})`,
+            value: provider.id,
+            description: `${provider.modelCount} models · ${provider.baseURL}`,
+          })),
+        })
       } catch (error) {
         await context.ui.dialog.alert({ title: "Could not list providers", message: errorMessage(error) })
       }
