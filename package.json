@@ -1,8 +1,11 @@
 {
   "name": "opencode-provider-manager",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "Interactive custom OpenAI-compatible provider manager for OpenCode",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "repository": "github:T-Onix/opencode-provider-manager",
   "files": ["src"],
   "exports": {

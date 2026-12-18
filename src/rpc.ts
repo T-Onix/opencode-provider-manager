@@ -5,6 +5,11 @@ const emptyObject = {
   additionalProperties: false,
 } as const
 
+const exportFormat = {
+  type: "string",
+  enum: ["json", "csv", "env"],
+} as const
+
 const modelSchema = {
   type: "object",
   properties: {
@@ -76,6 +81,40 @@ export const ProviderManagerRPC = Rpc.define({
         type: "object",
         properties: { removed: { type: "boolean" } },
         required: ["removed"],
+        additionalProperties: false,
+      },
+    },
+    exportProviders: {
+      input: {
+        type: "object",
+        properties: { format: exportFormat },
+        required: ["format"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: { content: { type: "string" } },
+        required: ["content"],
+        additionalProperties: false,
+      },
+    },
+    importProviders: {
+      input: {
+        type: "object",
+        properties: {
+          content: { type: "string" },
+          format: exportFormat,
+        },
+        required: ["content", "format"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: {
+          imported: { type: "integer" },
+          skipped: { type: "array", items: { type: "string" } },
+        },
+        required: ["imported", "skipped"],
         additionalProperties: false,
       },
     },

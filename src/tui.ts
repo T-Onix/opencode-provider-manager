@@ -1,9 +1,28 @@
+import { chmod, readFile, stat, writeFile } from "node:fs/promises"
+import { homedir } from "node:os"
+import { isAbsolute, join, resolve } from "node:path"
 import { Plugin } from "@opencode/plugin/tui"
 import { ProviderManagerRPC } from "./rpc.js"
 import { fetchModels } from "./discovery.js"
+import type { ExportFormat } from "./formats.js"
 
 type DiscoveredModel = { id: string; name: string }
 type PublicProvider = { id: string; name: string; baseURL: string; modelCount: number }
+
+function resolveUserPath(input: string, baseDir: string): string {
+  const value = input.trim()
+  if (value === "~") return homedir()
+  if (value.startsWith("~/")) return join(homedir(), value.slice(2))
+  return isAbsolute(value) ? value : resolve(baseDir, value)
+}
+
+function formatFromPath(path: string): ExportFormat | undefined {
+  const lower = path.toLowerCase()
+  if (lower.endsWith(".json")) return "json"
+  if (lower.endsWith(".csv")) return "csv"
+  if (lower.endsWith(".env")) return "env"
+  return undefined
+}
 
 function slug(value: string): string {
   const result = value
@@ -22,18 +41,24 @@ function errorMessage(error: unknown): string {
 
 export default Plugin.define({
   id: "opencode-provider-manager.tui",
-  setup(context) {
+  async setup(context) {
     const rpc = context.client.rpc(ProviderManagerRPC)
 
+    // Sync can skip a location already marked current; invalidate first so the fetch runs.
     async function syncProviderCatalog() {
-      const location = context.location ?? context.data.location.default()
+      const ref = context.location ?? context.data.location.default()
+      // Pass only the directory: the context ref also carries project data, which changes the catalog the server returns.
+      const location = { directory: ref.directory }
+      context.data.location.provider.invalidate(location)
+      context.data.location.model.invalidate(location)
       await Promise.all([
         context.data.location.provider.sync(location),
         context.data.location.model.sync(location),
       ])
-      context.data.location.provider.invalidate(location)
-      context.data.location.model.invalidate(location)
     }
+
+    // The initial client snapshot can land before server plugins register their providers.
+    await syncProviderCatalog().catch(() => undefined)
 
     async function listProviders(): Promise<PublicProvider[]> {
       const result = await rpc.list({})
@@ -191,6 +216,127 @@ export default Plugin.define({
       }
     }
 
+    async function exportProviders() {
+      try {
+        const providers = await listProviders()
+        if (providers.length === 0) {
+          await context.ui.dialog.alert({
+            title: "No managed providers",
+            message: "Add a custom provider before exporting.",
+          })
+          return
+        }
+
+        const format = await context.ui.dialog.select<ExportFormat>({
+          title: "Export format",
+          options: [
+            { title: "JSON", value: "json", description: "Complete provider records, readable and round-trip safe" },
+            { title: "CSV", value: "csv", description: "One row per model, ready for spreadsheets" },
+            { title: "Env", value: "env", description: "Shell-style PREFIX_* variables with API keys" },
+          ],
+        })
+        if (!format) return
+
+        const defaultPath = `~/opencode-providers.${format}`
+        const input = await context.ui.dialog.prompt({
+          title: `Export ${providers.length} provider${providers.length === 1 ? "" : "s"} as ${format.toUpperCase()}`,
+          description: "The export includes API keys in plaintext. Save it somewhere private.",
+          placeholder: defaultPath,
+          value: defaultPath,
+        })
+        if (!input?.trim()) return
+
+        const path = resolveUserPath(input, context.location?.directory ?? process.cwd())
+        let exists = false
+        try {
+          await stat(path)
+          exists = true
+        } catch {
+          // New file.
+        }
+
+        const confirmed = await context.ui.dialog.confirm({
+          title: exists ? "Overwrite export file?" : "Export API keys?",
+          message: `${path}\n\nThis file will contain ${providers.length} provider${providers.length === 1 ? "" : "s"} and their API keys in plaintext. Keep it private.`,
+          label: { confirm: exists ? "Overwrite" : "Export", cancel: "Cancel" },
+        })
+        if (!confirmed) return
+
+        const { content } = await rpc.exportProviders({ format }) as { content: string }
+        await writeFile(path, content, { encoding: "utf8", mode: 0o600 })
+        await chmod(path, 0o600).catch(() => undefined)
+        context.ui.toast.show({
+          title: "Providers exported",
+          message: `${providers.length} provider${providers.length === 1 ? "" : "s"} → ${path} (${format.toUpperCase()})`,
+          variant: "success",
+          duration: 6000,
+        })
+      } catch (error) {
+        await context.ui.dialog.alert({ title: "Could not export providers", message: errorMessage(error) })
+      }
+    }
+
+    async function importProviders() {
+      try {
+        const input = await context.ui.dialog.prompt({
+          title: "Import providers",
+          description: "Read JSON, CSV, or env exports. Managed providers with the same ID are replaced.",
+          placeholder: "~/opencode-providers.json",
+        })
+        if (!input?.trim()) return
+
+        const path = resolveUserPath(input, context.location?.directory ?? process.cwd())
+        let format = formatFromPath(path)
+        if (!format) {
+          format = await context.ui.dialog.select<ExportFormat>({
+            title: "Import file format",
+            options: [
+              { title: "JSON", value: "json", description: "Array of provider objects" },
+              { title: "CSV", value: "csv", description: "Rows with provider and model columns" },
+              { title: "Env", value: "env", description: "PREFIX_ID / NAME / BASE_URL / API_KEY / MODELS variables" },
+            ],
+          })
+          if (!format) return
+        }
+
+        const info = await stat(path)
+        if (!info.isFile()) {
+          await context.ui.dialog.alert({ title: "Could not import providers", message: `Not a regular file: ${path}` })
+          return
+        }
+        if (info.size > 5 * 1024 * 1024) {
+          await context.ui.dialog.alert({ title: "Could not import providers", message: "Import files must be smaller than 5 MB." })
+          return
+        }
+
+        const content = await readFile(path, "utf8")
+        const result = await rpc.importProviders({ content, format }) as { imported: number; skipped: string[] }
+        if (result.imported > 0) await syncProviderCatalog()
+
+        if (result.imported > 0) {
+          context.ui.toast.show({
+            title: "Providers imported",
+            message: `${result.imported} provider${result.imported === 1 ? "" : "s"} loaded${result.skipped.length ? ` · ${result.skipped.length} skipped` : ""}`,
+            variant: "success",
+            duration: 6000,
+          })
+        }
+        if (result.skipped.length > 0) {
+          await context.ui.dialog.alert({
+            title: result.imported > 0 ? "Some providers were skipped" : "No providers imported",
+            message: result.skipped.join("\n"),
+          })
+        } else if (result.imported === 0) {
+          await context.ui.dialog.alert({
+            title: "No providers imported",
+            message: "The file did not contain any providers to import.",
+          })
+        }
+      } catch (error) {
+        await context.ui.dialog.alert({ title: "Could not import providers", message: errorMessage(error) })
+      }
+    }
+
     async function removeProvider() {
       try {
         const providers = await listProviders()
@@ -235,11 +381,15 @@ export default Plugin.define({
         options: [
           { title: "Add custom provider", value: "add", description: "Connect an OpenAI-compatible API and fetch its models" },
           { title: "List custom providers", value: "list", description: "Show providers managed by this plugin" },
+          { title: "Import providers", value: "import", description: "Load providers and API keys from JSON, CSV, or env" },
+          { title: "Export providers", value: "export", description: "Save providers and API keys as JSON, CSV, or env" },
           { title: "Remove custom provider", value: "remove", description: "Remove a provider and its models" },
         ],
       })
       if (action === "add") await addProvider()
       if (action === "list") await showProviders()
+      if (action === "import") await importProviders()
+      if (action === "export") await exportProviders()
       if (action === "remove") await removeProvider()
     }
 
