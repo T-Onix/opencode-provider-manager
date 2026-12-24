@@ -46,7 +46,7 @@ Then restart OpenCode and run:
 
    ![API key prompt](screenshots/2.png)
 
-4. Pick models from the endpoint's `GET <baseURL>/models` response. Type to filter, press Enter to toggle models, and choose **Done** when finished. **Add all models** selects every discovered model.
+4. Pick models from the endpoint's `GET <baseURL>/models` response. Type to filter, press Enter to select models, then choose **Done** (or press Esc to save the current selection) when finished. **Add all models** selects every discovered model. If discovery fails, enter model IDs manually as a comma-separated list and the provider is still saved.
 
    ![Model selection](screenshots/4.png)
 
@@ -118,7 +118,7 @@ Env imports support single-quoted, double-quoted, and unquoted values, comments,
 
 - OpenAI-compatible Chat Completions only. Bearer-token auth only.
 - Most `/models` endpoints do not report context size, pricing, or capabilities, so models use OpenCode's generic defaults.
-- The endpoint must return an OpenAI-style `data` or `models` array.
+- The endpoint should return an OpenAI-style `data` or `models` array. If it does not, you can enter model IDs manually after discovery fails.
 
 ## Uninstall
 

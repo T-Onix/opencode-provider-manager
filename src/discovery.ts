@@ -41,6 +41,18 @@ function modelsURL(baseURL: string): URL {
   return parsed
 }
 
+export function parseModelIDs(value: string): DiscoveredModel[] {
+  const seen = new Set<string>()
+  const models: DiscoveredModel[] = []
+  for (const raw of value.split(/[\s,]+/)) {
+    const id = asString(raw)
+    if (!id || id.length > 240 || id.includes("#") || /[\u0000-\u001f\u007f-\u009f]/.test(id) || seen.has(id)) continue
+    seen.add(id)
+    models.push({ id, name: id })
+  }
+  return models
+}
+
 export function parseModels(payload: unknown): DiscoveredModel[] {
   if (!payload || typeof payload !== "object") {
     throw new Error("The endpoint returned an unexpected response. Expected an OpenAI-compatible models list.")
